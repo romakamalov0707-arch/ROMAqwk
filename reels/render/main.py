@@ -380,6 +380,57 @@ def summary_shot(lt, dur):
     lineup(bg, 540, 900, 0.62 * lerp(1, 1.04, p), labels=['гипсокартон', 'ағаш', 'металл'], lt=lt, spacing=320)
     return bg
 
+# ---- three screws hovering above the open palms (hook) ----
+def _hand_track():
+    raw = json.load(open('render/hands.json'))
+    n = len(raw); xs = np.full(n, np.nan); ys = np.full(n, np.nan)
+    for i, r in enumerate(raw):
+        if r: xs[i] = (r['lx'] + r['rx']) / 2; ys[i] = r['top']
+    idx = np.arange(n); ok = ~np.isnan(xs)
+    xs = np.interp(idx, idx[ok], xs[ok]); ys = np.interp(idx, idx[ok], ys[ok])
+    k = np.exp(-0.5 * (np.arange(-12, 13) / 5.0) ** 2); k /= k.sum()
+    xs = np.convolve(np.pad(xs, 12, mode='edge'), k, 'valid'); ys = np.convolve(np.pad(ys, 12, mode='edge'), k, 'valid')
+    return xs, ys
+HX, HY = _hand_track()
+PALM = {}
+def _palm_sprite(name, sc=0.24):
+    if name in PALM: return PALM[name]
+    s = cv2.resize(SCREW[name], None, fx=sc, fy=sc, interpolation=cv2.INTER_AREA)
+    gain = {'black': 1.25, 'yellow': 1.55, 'silver': 1.6}[name]
+    s[:, :, :3] = np.clip((s[:, :, :3] ** 0.85) * gain, 0, 1)
+    pad = 40
+    s = cv2.copyMakeBorder(s, pad, pad, pad, pad, cv2.BORDER_CONSTANT, value=(0, 0, 0, 0))
+    a = s[:, :, 3]
+    # warm halo so the dark screw separates from the dark sweater
+    halo = cv2.GaussianBlur(cv2.dilate(a, np.ones((9, 9), np.uint8)), (0, 0), 14) * 0.5
+    rim = np.clip(cv2.dilate(a, np.ones((3, 3), np.uint8)) - a, 0, 1) * 0.7
+    out = np.zeros_like(s)
+    base_a = np.clip(halo + rim, 0, 1)
+    col = (GOLD[None, None, :] * halo[..., None] + WHITE[None, None, :] * rim[..., None]) / np.maximum(base_a[..., None], 1e-4)
+    out[:, :, :3] = col * (1 - a[..., None]) + s[:, :, :3] * a[..., None]
+    out[:, :, 3] = np.clip(base_a * (1 - a) + a, 0, 1)
+    PALM[name] = out
+    return out
+
+def palm_screws(dst, t, t_in=0.34, t_out=1.48):
+    if t < t_in - 0.05 or t > t_out + 0.3: return
+    n = int(round(t * FPS)); n = min(n, len(HX) - 1)
+    cx = HX[n]
+    bottom = min(HY[n] + 22, 1425)
+    for i, name in enumerate(['black', 'yellow', 'silver']):
+        sp = _palm_sprite(name)
+        pin = ease_out(clamp((t - t_in - i * 0.06) / 0.35))
+        pout = ease_in(clamp((t - t_out - (2 - i) * 0.04) / 0.22))
+        op = pin * (1 - pout)
+        if op <= 0.002: continue
+        bob = math.sin(t * 4.2 + i * 1.7) * 5
+        x = cx + (i - 1) * 100
+        # align tips on one line just above the palms
+        y = bottom - (sp.shape[0] - 80) / 2 - 40 + (1 - pin) * 60 + pout * 50 + bob
+        sc = lerp(0.82, 1.0, pin) * lerp(1.0, 0.9, pout)
+        # soft contact shadow on the sweater/hands
+        over_center(dst, sp, x, y, op, scale=sc)
+
 def teaser_card(dst, lt, dur):
     if lt < 0 or lt > dur: return
     op = ease_out(lt / 0.2) * clamp((dur - lt) / 0.2)
@@ -484,6 +535,7 @@ def render_seg(i, t):
     lt = t - a; dur = b - a
     if kind == 'hook':
         f = src_frame(min(t, 4.2))
+        palm_screws(f, t)
         # zoom-in 100->115 then punch-in on "қателесесің" (3.24)
         zs = lerp(1.0, 1.15, ease_io(clamp(t / 3.15)))
         dx = dy = 0
@@ -495,7 +547,6 @@ def render_seg(i, t):
         f = zoom(f, zs, 540, 800, dx, dy)
         if 3.2 <= t < 3.3:
             f = zoom_blur(f, 0.05 * (1 - (t - 3.2) / 0.1), 540, 800, n=5)
-        teaser_card(f, t - 0.5, 1.15)
         return f
     if kind == 'hero':
         f = hero_shot(lt, dur, prm['name'], prm['a0'], prm['a1'], prm.get('warm', 0))

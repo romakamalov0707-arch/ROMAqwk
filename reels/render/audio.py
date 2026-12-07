@@ -214,7 +214,7 @@ for k, T in enumerate(TR):
     d = 0.42
     w = whoosh(d, pan_from=0.6 if k % 2 else -0.6, pan_to=-0.6 if k % 2 else 0.6, gain=0.42)
     add(sfx, w, T - d * 0.55)
-for T in [0.5, 4.17, 8.22, 15.17, 10.44, 12.42, 18.22, 20.74, 22.62, 28.9]:
+for T in [0.36, 4.17, 8.22, 15.17, 10.44, 12.42, 18.22, 20.74, 22.62, 28.9]:
     add(sfx, tick(), T)
 add(sfx, impact(0.9), 3.20)
 add(sfx, impact(0.55, big=False), 28.78)
